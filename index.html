@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Morph Mass</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap');
+
+        :root {
+            --bg-sky: #F6EFE5;
+            --text-dark: #302C39;
+            --ui-bg: #FFFCF8;
+            --btn-red: #E16161;
+            --bar-bg: #302C39;
+            --bar-fill: #4985D6;
+            --milestone-green: #5CB260;
+            --btn-grey: #D9D9D9;
+            --morphy-body: #D79E66;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            font-family: 'Nunito', sans-serif;
+        }
+
+        body, html {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            background-color: var(--bg-sky);
+            overflow: hidden;
+            touch-action: none; /* Prevents mobile scrolling while drawing */
+        }
+
+        #gameCanvas {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 1; cursor: crosshair;
+        }
+
+        /* --- HUD (Exact Match to Screen 4) --- */
+        #hud {
+            position: absolute; top: 25px; left: 25px; right: 25px;
+            display: none; justify-content: space-between; align-items: flex-start;
+            z-index: 5; pointer-events: none;
+        }
+
+        .hud-left {
+            display: flex; gap: 15px;
+        }
+
+        .hud-pill {
+            background: var(--ui-bg); border-radius: 50px;
+            padding: 8px 20px 8px 8px; display: flex; align-items: center; gap: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            height: 56px; pointer-events: auto;
+        }
+
+        .morphy-icon {
+            width: 40px; height: 40px; background: var(--morphy-body);
+            border: 3px solid var(--text-dark); border-radius: 50%;
+            position: relative; flex-shrink: 0;
+        }
+        .morphy-icon::before { content:''; position:absolute; width:4px; height:4px; background:var(--text-dark); border-radius:50%; top:13px; left:9px; }
+        .morphy-icon::after { content:''; position:absolute; width:4px; height:4px; background:var(--text-dark); border-radius:50%; top:13px; right:9px; }
+        .morphy-icon .smile {
+            position: absolute; bottom: 9px; left: 13px;
+            width: 8px; height: 4px; border-bottom: 2px solid var(--text-dark); border-radius: 50%;
+        }
+
+        .mass-container { display: flex; flex-direction: column; justify-content: center; }
+        .hud-label { font-size: 0.75rem; font-weight: 900; color: var(--text-dark); letter-spacing: 0.5px; margin-bottom: 3px; }
+        
+        .mass-bar-bg { width: 140px; height: 16px; background: var(--bar-bg); border-radius: 8px; padding: 3px; overflow: hidden; }
+        #mass-bar-fill {
+            height: 100%; width: 100%; background: var(--bar-fill); border-radius: 5px;
+            transition: width 0.2s ease;
+        }
+
+        .milestone-container { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 10px; }
+        .milestone-track { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+        .ms-dot { width: 14px; height: 14px; background: var(--btn-grey); border-radius: 50%; }
+        .ms-dot.active { background: var(--milestone-green); box-shadow: 0 0 0 4px rgba(92,178,96,0.2); }
+        .ms-line { width: 20px; height: 3px; background: var(--btn-grey); }
+
+        .btn-pause {
+            width: 56px; height: 56px; background: var(--text-dark);
+            border-radius: 18px; pointer-events: auto; cursor: pointer;
+            display: flex; justify-content: center; align-items: center; gap: 6px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); transition: transform 0.1s;
+        }
+        .btn-pause:active { transform: scale(0.95); }
+        .btn-pause div { width: 6px; height: 22px; background: var(--ui-bg); border-radius: 3px; }
+
+        /* --- UI Screens --- */
+        .layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center;
+            z-index: 10; opacity: 0; pointer-events: none; transition: opacity 0.3s;
+            background: rgba(246, 239, 229, 0.95);
+        }
+        .layer.active { opacity: 1; pointer-events: auto; }
+
+        #start-screen { background: transparent; }
+
+        .card {
+            background: var(--ui-bg); padding: 40px;
+            border-radius: 28px; box-shadow: 0 15px 40px rgba(0,0,0,0.06);
+            text-align: center; width: 400px; max-width: 90%;
+            border: 2px solid rgba(0,0,0,0.02);
+            display: flex; flex-direction: column; align-items: center;
+        }
+
+        .sad-icon {
+            width: 60px; height: 60px; background: #90A4AE; border: 4px solid var(--text-dark);
+            border-radius: 50%; position: relative; margin-bottom: 20px;
+        }
+        .sad-icon::before { content:''; position:absolute; width:6px; height:6px; background:var(--text-dark); border-radius:50%; top:22px; left:16px; }
+        .sad-icon::after { content:''; position:absolute; width:6px; height:6px; background:var(--text-dark); border-radius:50%; top:22px; right:16px; }
+        .sad-icon .frown { position: absolute; bottom: 14px; left: 22px; width: 10px; height: 5px; border-top: 3px solid var(--text-dark); border-radius: 50%; }
+
+        h1 { font-size: 3.2rem; margin: 0 0 5px 0; color: #027a5b; letter-spacing: -1px; }
+        h2 { font-size: 2.4rem; margin: 0 0 5px 0; color: var(--text-dark); font-weight: 900;}
+        p.subtitle { font-size: 1.1rem; font-weight: 700; margin-bottom: 25px; color: #7A7A7A; font-style: italic; }
+
+        .stats-grid {
+            width: 100%; display: grid; grid-template-columns: 1fr 1fr;
+            gap: 15px; text-align: left; margin-bottom: 30px; font-size: 1.1rem; color: var(--text-dark);
+            border-top: 2px solid #F0F0F0; border-bottom: 2px solid #F0F0F0; padding: 20px 0;
+        }
+        .stats-grid span:nth-child(odd) { font-weight: 800; display: flex; align-items: center; gap: 8px; }
+        .stats-grid span:nth-child(even) { text-align: right; font-weight: 900; }
+
+        .btn-row { display: flex; gap: 15px; width: 100%; }
+
+        .btn-main {
+            background: var(--btn-red); color: white; border: none; padding: 16px;
+            font-size: 1.1rem; font-weight: 900; border-radius: 20px; cursor: pointer;
+            box-shadow: 0 6px 0 #C45252; transition: transform 0.1s, box-shadow 0.1s;
+            flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px;
+        }
+        .btn-main:active { transform: translateY(6px); box-shadow: 0 0 0 transparent; }
+        .btn-grey { background: var(--btn-grey); color: var(--text-dark); box-shadow: 0 6px 0 #B0B0B0; }
+        .btn-teal { background: #84BCAD; box-shadow: 0 6px 0 #6A9E92; }
+
+        /* Slow Mo Vignette */
+        #vignette {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, transparent 40%, rgba(0,0,0,0.2) 150%);
+            z-index: 2; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+        }
+
+        .floating-text {
+            position: absolute; z-index: 5; pointer-events: none;
+            font-size: 2.2rem; font-weight: 900; color: var(--text-dark);
+            text-shadow: 0 4px 10px rgba(255,255,255,0.8);
+            animation: floatUp 1.5s forwards; opacity: 0; text-align: center;
+        }
+        @keyframes floatUp {
+            0% { transform: translate(-50%, 0) scale(0.8); opacity: 0; }
+            20% { transform: translate(-50%, -20px) scale(1.1); opacity: 1; }
+            80% { transform: translate(-50%, -60px); opacity: 1; }
+            100% { transform: translate(-50%, -80px); opacity: 0; }
+        }
+
+        #tutorial-hand {
+            position: absolute; top: 50%; left: 50%;
+            width: 60px; height: 60px; z-index: 6; pointer-events: none;
+            background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23302C39"><path d="M9 11.24V7.5a2.5 2.5 0 0 1 5 0v3.74c1.21-.81 2-2.18 2-3.74a4.5 4.5 0 0 0-9 0c0 1.56.79 2.93 2 3.74zm11 3.26a2.5 2.5 0 0 0-2.5-2.5h-1V7.5a4.5 4.5 0 0 0-9 0v6.09A2.5 2.5 0 0 0 6.5 16h6.88l3.66 3.66a1.5 1.5 0 0 0 2.12-2.12L15.66 14H17.5a.5.5 0 0 1 .5.5v3a.5.5 0 0 0 1 0v-3z"/></svg>');
+            background-size: cover; display: none; opacity: 0.8;
+            filter: drop-shadow(0 10px 10px rgba(0,0,0,0.2));
+            animation: drawCircleAnim 2.5s infinite;
+        }
+        @keyframes drawCircleAnim {
+            0% { transform: translate(-50px, -50px); opacity: 0; }
+            20% { transform: translate(-50px, -50px); opacity: 1; }
+            80% { transform: translate(-50px, -50px) rotate(360deg); transform-origin: 50px 50px; opacity: 1; }
+            100% { transform: translate(-50px, -50px) rotate(360deg); transform-origin: 50px 50px; opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+    <div id="vignette"></div>
+    <div id="tutorial-hand"></div>
+
+    <div id="hud">
+        <div class="hud-left">
+            <div class="hud-pill">
+                <div class="morphy-icon"><div class="smile" id="hud-smile"></div></div>
+                <div class="mass-container">
+                    <span class="hud-label">MASS</span>
+                    <div class="mass-bar-bg"><div id="mass-bar-fill"></div></div>
+                </div>
+            </div>
+            <div class="hud-pill" style="padding: 8px 16px;">
+                <div class="milestone-container">
+                    <span class="hud-label">MILESTONE</span>
+                    <div class="milestone-track">
+                        <div class="ms-dot" id="ms-1"></div><div class="ms-line"></div>
+                        <div class="ms-dot" id="ms-2"></div><div class="ms-line"></div>
+                        <div class="ms-dot" id="ms-3"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="btn-pause" id="btn-pause">
+            <div></div><div></div>
+        </div>
+    </div>
+
+    <div id="start-screen" class="layer active">
+        <div class="card" style="background: transparent; box-shadow: none; border: none;">
+            <h1 style="color: #027a5b;">MORPH MASS</h1>
+            <p class="subtitle" style="color: var(--text-dark); font-style: normal;">Draw to Survive</p>
+            <button id="btn-start" class="btn-main" style="width: 200px;">LET'S GO</button>
+        </div>
+    </div>
+
+    <div id="pause-screen" class="layer">
+        <div class="card">
+            <h2>PAUSED</h2>
+            <p class="subtitle">Think carefully about your next shape.</p>
+            <div class="btn-row">
+                <button id="btn-resume" class="btn-main btn-teal">RESUME</button>
+                <button id="btn-restart-pause" class="btn-main btn-grey">RESTART</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="game-over-screen" class="layer">
+        <div class="card">
+            <div class="sad-icon"><div class="frown"></div></div>
+            <h2 style="font-size: 2.6rem;">TOO SMALL</h2>
+            <p class="subtitle">Try to conserve mass next time!</p>
+            <div class="stats-grid">
+                <span>⏳ TIME</span> <span id="go-time">00:00</span>
+                <span>❤️ MASS LEFT</span> <span id="go-mass" style="color: var(--btn-red);">0%</span>
+                <span>🏆 SCORE</span> <span id="go-score" style="color: #E2A03F;">0</span>
+            </div>
+            <div class="btn-row">
+                <button id="btn-retry" class="btn-main">↻ TRY AGAIN</button>
+                <button id="btn-quit" class="btn-main btn-grey">✕ QUIT</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+/**
+ * MORPH MASS - Flawless Logic & Colors
+ */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Exact Colors for JS Canvas Context
+const COLORS = {
+    sky: '#F6EFE5',
+    hillBack: '#EAE0D1',
+    hillFront: '#E0CBB4',
+    groundFill: '#77B2A4',
+    groundTop: '#84BCAD',
+    grass: '#578C7E',
+    player: '#D79E66',
+    dark: '#302C39',
+    stairsFace: '#D79E66',
+    stairsTop: '#EBB987',
+    red: '#E16161',
+    blue: '#4985D6',
+    green: '#5CB260'
+};
+
+let GAME = {
+    state: 'MENU', worldX: 0, speed: 5.5, score: 0,
+    startTime: 0, pausedTime: 0, pauseStart: 0,
+    shake: 0, lastTime: 0, hasPlayed: false
+};
+
+let player = {
+    x: 0, y: 0, radius: 45, mass: 100, shape: 'circle', 
+    rotation: 0, targetY: 0, struggling: false
+};
+
+let levelChunks = [], milestones = [], particles = [], trail = [];
+
+// Input
+let isDrawing = false;
+let drawPoints = [];
+let drawLineColor = 'rgba(225, 97, 97, 0.9)'; 
+let drawingAlpha = 0;
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    player.x = canvas.width * 0.25; 
+}
+window.addEventListener('resize', resize);
+resize();
+
+function generateLevel() {
+    GAME.worldX = 0;
+    levelChunks = []; milestones = [];
+    let currentX = 0;
+    
+    levelChunks.push({ type: 'flat', x: currentX, length: 1000 }); currentX += 1000;
+    levelChunks.push({ type: 'wave', x: currentX, length: 1500 }); currentX += 1500;
+    levelChunks.push({ type: 'flat', x: currentX, length: 400 }); currentX += 400;
+    levelChunks.push({ type: 'stairs', x: currentX, length: 1200 }); currentX += 1200;
+    levelChunks.push({ type: 'flat', x: currentX, length: 500 }); currentX += 500;
+    levelChunks.push({ type: 'wall', x: currentX, length: 150, broken: false }); currentX += 150;
+    
+    let types = ['wave', 'stairs', 'wall'];
+    
+    for (let i = 0; i < 200; i++) { 
+        levelChunks.push({ type: 'flat', x: currentX, length: Math.floor(Math.random()*2+1)*400 });
+        currentX += levelChunks[levelChunks.length-1].length;
+        
+        let obs = types[Math.floor(Math.random() * types.length)];
+        let len = (obs === 'wall') ? 150 : 1000;
+        levelChunks.push({ type: obs, x: currentX, length: len, broken: false });
+        currentX += len;
+
+        if (currentX > (milestones.length + 1) * 3500 && milestones.length < 3) {
+            milestones.push({ x: currentX - 500, id: milestones.length + 1, passed: false });
+        }
+    }
+}
+
+function getTerrain(logicalX) {
+    let baseY = canvas.height * 0.75; 
+    let activeChunk = levelChunks[0];
+    for (let c of levelChunks) {
+        if (logicalX >= c.x && logicalX < c.x + c.length) { activeChunk = c; break; }
+    }
+
+    let y = baseY;
+    if (activeChunk.type === 'wave') y = baseY - Math.sin((logicalX - activeChunk.x) * 0.008) * 80;
+    else if (activeChunk.type === 'stairs') y = baseY - Math.floor((logicalX - activeChunk.x) / 200) * 60;
+    
+    return { chunk: activeChunk, y: y, baseY: baseY };
+}
+
+// --- FLAWLESS NORMALIZED SHAPE RECOGNITION ---
+function getPos(e) {
+    let rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+
+function handlePointerDown(e) {
+    if (GAME.state !== 'PLAY') return;
+    isDrawing = true;
+    drawPoints = [getPos(e)];
+    drawLineColor = 'rgba(225, 97, 97, 0.9)'; // Red trail while drawing
+    document.getElementById('vignette').style.opacity = '1';
+}
+
+function handlePointerMove(e) {
+    if (isDrawing && GAME.state === 'PLAY') {
+        let p = getPos(e);
+        let last = drawPoints[drawPoints.length-1];
+        if (Math.hypot(p.x - last.x, p.y - last.y) > 5) drawPoints.push(p); 
+    }
+}
+
+function handlePointerUp() {
+    if (!isDrawing) return;
+    isDrawing = false;
+    drawingAlpha = 1.0;
+    document.getElementById('vignette').style.opacity = '0'; 
+    
+    if (drawPoints.length < 10) {
+        drawLineColor = 'rgba(209, 93, 93, 0.8)'; // Red Fail
+        return; 
+    }
+
+    // 1. Calculate Bounding Box
+    let minX=9999, maxX=0, minY=9999, maxY=0;
+    drawPoints.forEach(p => { 
+        if(p.x<minX)minX=p.x; if(p.x>maxX)maxX=p.x; 
+        if(p.y<minY)minY=p.y; if(p.y>maxY)maxY=p.y; 
+    });
+    
+    let w = maxX - minX, h = maxY - minY;
+    if (w < 20 || h < 20) {
+        drawLineColor = 'rgba(209, 93, 93, 0.8)'; // Red Fail
+        return; 
+    }
+
+    let shapeStr = 'circle'; 
+    
+    // 2. Triangle Check
+    let topPts = drawPoints.filter(p => p.y < minY + h*0.35);
+    let botPts = drawPoints.filter(p => p.y > maxY - h*0.35);
+    
+    let topW = topPts.length ? Math.max(...topPts.map(p=>p.x)) - Math.min(...topPts.map(p=>p.x)) : 0;
+    let botW = botPts.length ? Math.max(...botPts.map(p=>p.x)) - Math.min(...botPts.map(p=>p.x)) : 0;
+
+    if (topW > 0 && botW > 0 && topW < botW * 0.65) { 
+        shapeStr = 'triangle';
+    } 
+    else {
+        // 3. Square vs Circle Check (Radial Variance)
+        let cornerHits = 0;
+        let cx = minX + w/2;
+        let cy = minY + h/2;
+
+        drawPoints.forEach(p => {
+            // Normalize point distance to center (-1 to 1)
+            let nx = (p.x - cx) / (w/2);
+            let ny = (p.y - cy) / (h/2);
+            
+            // Distance from center. Perfect circle = ~1.0. Corners = ~1.414.
+            let dist = Math.hypot(nx, ny);
+            
+            if (dist > 1.2) {
+                cornerHits++;
+            }
+        });
+
+        // If drawn lines populate the extreme corners, it's a square.
+        if (cornerHits > drawPoints.length * 0.1) {
+            shapeStr = 'square';
+        } else {
+            shapeStr = 'circle'; 
+        }
+    }
+
+    // Apply Output
+    if (shapeStr !== player.shape) {
+        player.shape = shapeStr;
+        player.mass = Math.max(0, player.mass - 15);
+        player.radius = Math.max(15, 45 * (0.4 + 0.6 * (player.mass / 100)));
+        createBurst(player.x, player.y, 25, '#FFFFFF');
+        drawLineColor = 'rgba(255, 255, 255, 1.0)'; // White flash on morph
+    } else {
+        drawLineColor = 'rgba(76, 175, 80, 0.9)'; // Green if same shape
+    }
+}
+
+canvas.addEventListener('pointerdown', handlePointerDown);
+window.addEventListener('pointermove', handlePointerMove);
+window.addEventListener('pointerup', handlePointerUp);
+window.addEventListener('pointercancel', handlePointerUp);
+
+function createBurst(x, y, count, color) {
+    for(let i=0; i<count; i++) {
+        let a = Math.random() * Math.PI * 2;
+        let s = Math.random() * 6 + 2;
+        particles.push({
+            x: x, y: y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
+            life: 1.0, size: Math.random()*6+3, color: color
+        });
+    }
+}
+
+function popText(txt) {
+    let el = document.createElement('div');
+    el.className = 'floating-text';
+    el.innerHTML = txt;
+    el.style.left = canvas.width / 2 + 'px';
+    el.style.top = canvas.height * 0.4 + 'px';
+    document.body.appendChild(el);
+    setTimeout(() => { if(document.body.contains(el)) el.remove(); }, 1500);
+}
+
+// --- Game Logic ---
+function update(dt) {
+    if (GAME.state !== 'PLAY') return;
+
+    let timeScale = isDrawing ? 0.3 : 1.0;
+    let baseSpeed = 5.5 + (GAME.worldX / 10000) * 2; 
+    let targetSpeed = baseSpeed;
+    
+    let logicalX = GAME.worldX + player.x;
+    let tData = getTerrain(logicalX);
+    player.struggling = false;
+
+    // Obstacle Interaction
+    if (tData.chunk.type === 'wave') {
+        if (player.shape === 'square') {
+            targetSpeed = 1.5; player.mass -= 0.05 * (dt/16); player.struggling = true; GAME.shake = 2;
+        } else if (player.shape === 'triangle') {
+            targetSpeed = 0; player.mass -= 0.15 * (dt/16); player.struggling = true; GAME.shake = 3;
+        }
+        player.targetY = tData.y;
+    } 
+    else if (tData.chunk.type === 'stairs') {
+        if (player.shape !== 'square') {
+            if ((logicalX - tData.chunk.x) % 200 > 150) { 
+                targetSpeed = 0; player.mass -= 0.1 * (dt/16); player.struggling = true; GAME.shake = 2;
+            }
+        }
+        player.targetY = tData.y;
+    } 
+    else if (tData.chunk.type === 'wall') {
+        let wallX = tData.chunk.x + 50;
+        if (!tData.chunk.broken && logicalX + player.radius > wallX) {
+            if (player.shape === 'triangle') {
+                tData.chunk.broken = true; GAME.shake = 6;
+                createBurst(player.x + player.radius, tData.y - 50, 30, COLORS.red);
+            } else {
+                targetSpeed = 0; player.mass -= 0.2 * (dt/16); player.struggling = true; GAME.shake = 4;
+                GAME.worldX = wallX - player.x - player.radius;
+            }
+        }
+        player.targetY = tData.baseY;
+    }
+    else {
+        player.targetY = tData.y;
+    }
+
+    GAME.speed += ((targetSpeed * timeScale) - GAME.speed) * 0.15; 
+    GAME.worldX += GAME.speed * (dt/16);
+    GAME.score += GAME.speed * 0.1 * (dt/16);
+    
+    player.y += (player.targetY - player.y) * 0.25; 
+
+    // Rotation
+    if (!player.struggling && GAME.speed > 0.5) {
+        if(player.shape === 'circle') player.rotation += GAME.speed * 0.02 * (dt/16);
+        if(player.shape === 'square') player.rotation = (GAME.worldX % 200) / 200 * (Math.PI/2);
+        if(player.shape === 'triangle') player.rotation = 0;
+    }
+
+    if (player.mass <= 5) triggerEnd();
+
+    // Milestones
+    milestones.forEach(m => {
+        if (!m.passed && logicalX > m.x) {
+            m.passed = true;
+            document.getElementById('ms-'+m.id).classList.add('active');
+            popText('MILESTONE CLEARED<br><span style="font-size:0.5em; color:var(--milestone-green);">+ MASS RESTORED</span>');
+            player.mass = Math.min(100, player.mass + 30); 
+            player.radius = Math.max(15, 45 * (0.4 + 0.6 * (player.mass / 100)));
+            createBurst(player.x, player.y, 40, COLORS.green); 
+        }
+    });
+
+    particles.forEach(p => { p.x += p.vx * (dt/16); p.y += p.vy * (dt/16); p.life -= 0.02 * (dt/16); p.vy += 0.3; });
+    particles = particles.filter(p => p.life > 0);
+
+    if (Math.random() < 0.3 && GAME.speed > 1 && !isDrawing) {
+        trail.push({ x: player.x, y: player.y - player.radius, r: player.rotation, s: player.shape });
+        if (trail.length > 10) trail.shift();
+    }
+
+    // UI Updates
+    let barColor = COLORS.green;
+    if(player.mass < 50) barColor = '#f2c94c';
+    if(player.mass < 25) barColor = COLORS.red;
+    document.getElementById('mass-bar-fill').style.backgroundColor = barColor;
+    document.getElementById('mass-bar-fill').style.width = Math.max(0, player.mass) + '%';
+    
+    let smile = document.getElementById('hud-smile');
+    if (player.struggling || player.mass < 25) {
+        smile.style.borderBottom = "none"; smile.style.borderTop = "3px solid var(--text-dark)"; smile.style.bottom = "8px";
+    } else {
+        smile.style.borderBottom = "2px solid var(--text-dark)"; smile.style.borderTop = "none"; smile.style.bottom = "9px";
+    }
+}
+
+// --- Render ---
+function render() {
+    ctx.save();
+    ctx.fillStyle = COLORS.sky;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (GAME.shake > 0) {
+        ctx.translate((Math.random()-0.5)*GAME.shake, (Math.random()-0.5)*GAME.shake);
+        GAME.shake *= 0.9; if (GAME.shake < 0.5) GAME.shake = 0;
+    }
+
+    // Parallax
+    ctx.fillStyle = COLORS.hillBack;
+    ctx.beginPath();
+    for(let i=0; i<6; i++) {
+        let mx = ((i * 500) - (GAME.worldX * 0.15)) % 2500;
+        if(mx < -500) mx += 2500;
+        ctx.arc(mx, canvas.height * 0.75, 300, Math.PI, 0);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = COLORS.hillFront;
+    ctx.beginPath();
+    for(let i=0; i<6; i++) {
+        let mx = ((i * 400) + 200 - (GAME.worldX * 0.25)) % 2500;
+        if(mx < -500) mx += 2500;
+        ctx.arc(mx, canvas.height * 0.78, 200, Math.PI, 0);
+    }
+    ctx.fill();
+
+    // Environment
+    levelChunks.forEach(chunk => {
+        let sx = chunk.x - GAME.worldX;
+        if(sx > canvas.width || sx + chunk.length < 0) return;
+
+        if (chunk.type === 'stairs') {
+            let steps = chunk.length / 200;
+            let baseY = getTerrain(chunk.x).baseY;
+            for(let i=0; i<steps; i++) {
+                let rX = sx + i*200; let rY = baseY - (i+1)*60;
+                ctx.fillStyle = COLORS.stairsFace; ctx.fillRect(rX, rY, chunk.length - i*200, 60);
+                ctx.fillStyle = COLORS.stairsTop; ctx.fillRect(rX, rY, chunk.length - i*200, 8);
+            }
+        }
+        if (chunk.type === 'wall' && !chunk.broken) {
+            let baseY = getTerrain(chunk.x).baseY;
+            ctx.fillStyle = COLORS.red;
+            ctx.fillRect(sx + 40, baseY - 160, 24, 160);
+        }
+    });
+
+    // Draw Ground Wave
+    ctx.beginPath();
+    for (let x = 0; x <= canvas.width + 50; x += 25) {
+        let logicalX = GAME.worldX + x;
+        let tData = getTerrain(logicalX);
+        let drawY = tData.y;
+        if(tData.chunk.type === 'stairs' || tData.chunk.type === 'wall') drawY = tData.baseY;
+        if(x===0) ctx.moveTo(x, drawY); else ctx.lineTo(x, drawY);
+    }
+    ctx.lineTo(canvas.width, canvas.height); ctx.lineTo(0, canvas.height);
+    ctx.fillStyle = COLORS.groundFill; ctx.fill();
+
+    // Top Ground Edge
+    ctx.beginPath();
+    for (let x = 0; x <= canvas.width + 50; x += 25) {
+        let logicalX = GAME.worldX + x;
+        let tData = getTerrain(logicalX);
+        let drawY = tData.y;
+        if(tData.chunk.type === 'stairs' || tData.chunk.type === 'wall') drawY = tData.baseY;
+        if(x===0) ctx.moveTo(x, drawY); else ctx.lineTo(x, drawY);
+    }
+    ctx.lineWidth = 12; ctx.strokeStyle = COLORS.groundTop; ctx.stroke();
+
+    particles.forEach(p => {
+        ctx.fillStyle = p.color; ctx.globalAlpha = p.life;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+    });
+    ctx.globalAlpha = 1.0;
+
+    // Player (Morphy)
+    if (GAME.state !== 'MENU') {
+        ctx.save();
+        ctx.translate(player.x, player.y - player.radius);
+        ctx.rotate(player.rotation);
+
+        ctx.fillStyle = COLORS.player; ctx.strokeStyle = COLORS.dark; ctx.lineWidth = 5;
+
+        ctx.beginPath();
+        if (player.shape === 'circle') ctx.arc(0, 0, player.radius, 0, Math.PI*2);
+        else if (player.shape === 'square') ctx.roundRect(-player.radius, -player.radius, player.radius*2, player.radius*2, 8);
+        else if (player.shape === 'triangle') {
+            ctx.moveTo(0, -player.radius*1.2); ctx.lineTo(player.radius*1.1, player.radius*0.8); ctx.lineTo(-player.radius*1.1, player.radius*0.8); ctx.closePath();
+        }
+        ctx.fill(); ctx.stroke();
+
+        // Inner shadow
+        ctx.beginPath();
+        if (player.shape === 'circle') ctx.arc(0, 0, player.radius-3, 0, Math.PI*2);
+        else if (player.shape === 'square') ctx.roundRect(-player.radius+3, -player.radius+3, player.radius*2-6, player.radius*2-6, 5);
+        ctx.strokeStyle = 'rgba(0,0,0,0.08)'; ctx.lineWidth = 6; ctx.stroke();
+
+        // Face
+        ctx.rotate(-player.rotation); 
+        ctx.fillStyle = COLORS.dark;
+        let pr = player.radius;
+        if (player.struggling || player.mass < 25) {
+            ctx.beginPath(); ctx.arc(-pr*0.3, -pr*0.2, 4, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(pr*0.3, -pr*0.2, 4, 0, Math.PI*2); ctx.fill();
+            if(player.shape !== 'circle') {
+                ctx.lineWidth = 3; ctx.strokeStyle = COLORS.dark;
+                ctx.beginPath(); ctx.moveTo(-pr*0.5, -pr*0.4); ctx.lineTo(-pr*0.1, -pr*0.25); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(pr*0.5, -pr*0.4); ctx.lineTo(pr*0.1, -pr*0.25); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-6, pr*0.2); ctx.lineTo(6, pr*0.2); ctx.stroke(); 
+            } else {
+                ctx.beginPath(); ctx.arc(0, pr*0.3, 6, Math.PI, 0); ctx.lineWidth=3; ctx.strokeStyle=COLORS.dark; ctx.stroke(); 
+            }
+        } else {
+            ctx.beginPath(); ctx.arc(-pr*0.3, -pr*0.1, 5, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(pr*0.3, -pr*0.1, 5, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(0, pr*0.15, 8, 0, Math.PI); ctx.lineWidth=3; ctx.strokeStyle=COLORS.dark; ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    // Drawing Trail
+    if (isDrawing || drawingAlpha > 0) {
+        ctx.beginPath();
+        if(drawPoints.length > 0) {
+            ctx.moveTo(drawPoints[0].x, drawPoints[0].y);
+            for(let i=1; i<drawPoints.length; i++) ctx.lineTo(drawPoints[i].x, drawPoints[i].y);
+        }
+        ctx.lineWidth = 16;
+        ctx.strokeStyle = drawLineColor.replace(/[^,]+(?=\))/, (isDrawing ? '1.0' : drawingAlpha));
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.stroke();
+        if (!isDrawing && GAME.state === 'PLAY') drawingAlpha -= 0.05;
+    }
+    ctx.restore();
+}
+
+function runLoop(timestamp) {
+    if (!GAME.lastTime) GAME.lastTime = timestamp;
+    let dt = timestamp - GAME.lastTime;
+    if (dt > 50) dt = 16; 
+    GAME.lastTime = timestamp;
+
+    update(dt);
+    render();
+    requestAnimationFrame(runLoop);
+}
+
+// --- Menu State Logic ---
+function setScreen(id) {
+    document.querySelectorAll('.layer').forEach(el => el.classList.remove('active'));
+    if(id) document.getElementById(id).classList.add('active');
+}
+
+function startGame() {
+    setScreen(null);
+    document.getElementById('hud').style.display = 'flex';
+    document.getElementById('ms-1').classList.remove('active');
+    document.getElementById('ms-2').classList.remove('active');
+    document.getElementById('ms-3').classList.remove('active');
+    
+    generateLevel();
+    player.mass = 100; player.radius = 45; player.shape = 'circle';
+    player.y = canvas.height * 0.75; player.targetY = player.y;
+    
+    GAME.speed = 5.5; GAME.score = 0; GAME.startTime = Date.now(); GAME.pausedTime = 0; GAME.state = 'PLAY';
+    drawPoints = []; particles = [];
+
+    if (!GAME.hasPlayed) {
+        setTimeout(() => {
+            if(GAME.state === 'PLAY' && !isDrawing) {
+                document.getElementById('tutorial-hand').style.display = 'block';
+            }
+        }, 1500);
+    }
+}
+
+function pauseGame() {
+    if (GAME.state === 'PLAY') {
+        GAME.state = 'PAUSE'; GAME.pauseStart = Date.now();
+        setScreen('pause-screen'); document.getElementById('hud').style.display = 'none';
+        document.getElementById('tutorial-hand').style.display = 'none';
+    }
+}
+
+function resumeGame() {
+    if (GAME.state === 'PAUSE') {
+        GAME.state = 'PLAY'; GAME.pausedTime += (Date.now() - GAME.pauseStart);
+        setScreen(null); document.getElementById('hud').style.display = 'flex';
+        isDrawing = false; drawPoints = [];
+    }
+}
+
+function triggerEnd() {
+    GAME.state = 'OVER';
+    document.getElementById('hud').style.display = 'none';
+    document.getElementById('tutorial-hand').style.display = 'none';
+    
+    let activeTime = Math.floor((Date.now() - GAME.startTime - GAME.pausedTime) / 1000);
+    let min = String(Math.floor(activeTime / 60)).padStart(2, '0');
+    let sec = String(activeTime % 60).padStart(2, '0');
+
+    setScreen('game-over-screen');
+    document.getElementById('go-time').innerText = `${min}:${sec}`;
+    document.getElementById('go-mass').innerText = Math.floor(player.mass) + '%';
+    document.getElementById('go-score').innerText = Math.floor(GAME.score);
+}
+
+document.getElementById('btn-start').addEventListener('click', startGame);
+document.getElementById('btn-pause').addEventListener('click', pauseGame);
+document.getElementById('btn-resume').addEventListener('click', resumeGame);
+document.getElementById('btn-restart-pause').addEventListener('click', startGame);
+document.getElementById('btn-retry').addEventListener('click', startGame);
+document.getElementById('btn-quit').addEventListener('click', () => { setScreen('start-screen'); });
+
+generateLevel();
+requestAnimationFrame(runLoop);
+
+</script>
+</body>
+</html>
